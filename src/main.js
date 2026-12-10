@@ -29,7 +29,7 @@ function run(action) {
 
 function addFile() {
   const box = element("fieldset", "");
-  box.innerHTML = '<legend>File</legend><label>Filename<input name="filename" required maxlength="180"></label><label>Contents<textarea rows="4" maxlength="200000"></textarea></label>';
+  box.innerHTML = '<legend>File</legend><label>Filename<input name="filename" size="1" required maxlength="180"></label><label>Contents<textarea rows="4" cols="1" maxlength="200000"></textarea></label>';
   const remove = element("button", "Remove file");
   remove.type = "button";
   remove.onclick = () => { if ($("files").children.length > 1) { box.remove(); labelFiles(); } };
@@ -60,13 +60,20 @@ async function route() {
   if (!id) {
     const posts = await api("posts");
     if (version !== routeVersion) return;
-    $("snippets").replaceChildren(...posts.filter(post => !$("bookmarked-only").checked || post.bookmarked).map(post => {
+    const visiblePosts = posts.filter(post => !$("bookmarked-only").checked || post.bookmarked);
+    const rows = visiblePosts.map(post => {
       const row = element("li", "");
       const link = element("a", post.title);
       link.href = shareHash(post.id);
       row.append(link, " · " + post.visibility + " · " + post.owner);
       return row;
-    }));
+    });
+    if (!visiblePosts.length) {
+      const empty = element("li", posts.length ? "No snippets match this view." : "No snippets yet.");
+      empty.id = "empty-state";
+      rows.push(empty);
+    }
+    $("snippets").replaceChildren(...rows);
     return;
   }
   async function open(password) {
@@ -79,13 +86,20 @@ async function route() {
     link.onclick = () => link.select();
     detail.replaceChildren(element("h2", post.title), link);
     if (token) {
-      const bookmark = element("button", "Bookmark snippet");
+      const bookmark = element("button", post.bookmarked ? "Remove bookmark" : "Bookmark snippet");
       bookmark.setAttribute("aria-pressed", String(post.bookmarked));
       bookmark.onclick = () => run(async () => {
-        const result = await api("posts/" + id, {
-          password, bookmarked: bookmark.getAttribute("aria-pressed") !== "true"
-        });
-        bookmark.setAttribute("aria-pressed", String(result.bookmarked));
+        bookmark.disabled = true;
+        try {
+          const result = await api("posts/" + id, {
+            password, bookmarked: bookmark.getAttribute("aria-pressed") !== "true"
+          });
+          bookmark.setAttribute("aria-pressed", String(result.bookmarked));
+          bookmark.textContent = result.bookmarked ? "Remove bookmark" : "Bookmark snippet";
+          $("status").textContent = result.bookmarked ? "Snippet bookmarked." : "Bookmark removed.";
+        } finally {
+          bookmark.disabled = false;
+        }
       });
       detail.append(bookmark);
     }
@@ -97,7 +111,7 @@ async function route() {
     if (version !== routeVersion) return;
     if (error.status !== 403) throw error;
     const form = element("form", "");
-    form.innerHTML = '<label>Share password<input type="password" required maxlength="128"></label><button>Unlock snippet</button>';
+    form.innerHTML = '<label>Share password<input type="password" size="1" required maxlength="128"></label><button type="submit">Unlock snippet</button>';
     form.onsubmit = event => {
       event.preventDefault();
       run(() => open(form.querySelector("input").value));
