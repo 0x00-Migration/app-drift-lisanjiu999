@@ -48,9 +48,12 @@
   a { color: var(--accent); text-underline-offset: 3px; }
   #account { color: var(--muted); font-size: 13px; }
   #status { min-height: 22px; margin: 0 0 8px; color: var(--danger); font-size: 13px; }
+  #status[data-kind="success"] { color: var(--accent); }
   #auth { max-width: 420px; }
   #open { grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
   #open label { min-width: 0; }
+  #snippet-search { margin: 8px 0 12px; }
+  #snippet-search label { min-width: 0; }
   #home { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, .7fr); gap: 44px; align-items: start; padding-top: 18px; }
   #editor { min-width: 0; margin: 0; }
   #files { min-width: 0; display: grid; gap: 10px; }
@@ -68,6 +71,8 @@
   #detail { max-width: 850px; padding-top: 20px; }
   #detail > input { width: min(100%, 460px); margin-top: 12px; }
   #detail > button { display: block; margin-top: 10px; }
+  #detail-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  #detail-actions button:last-child { color: var(--danger); }
   #detail > button[aria-pressed="true"] { color: #71420d; background: #fff1d6; border-color: #d69a42; }
   #empty-state { color: var(--muted); font-size: 14px; }
   [hidden] { display: none !important; }
@@ -103,15 +108,18 @@
 <section id="detail" hidden></section>
 <section id="home">
   <form id="editor" hidden>
-    <h2>New snippet</h2>
+    <h2 id="editor-title">New snippet</h2>
     <label>Title<input name="title" size="1" required maxlength="120"></label>
     <label>Visibility<select name="visibility"><option value="private">Private</option><option value="public">Public</option><option value="password">Password protected</option></select></label>
     <label id="share-password" hidden>Share password<input name="password" type="password" size="1" maxlength="128" autocomplete="new-password"></label>
     <div id="files"></div>
-    <nav><button type="button" id="add">Add file</button><button type="submit" id="create-snippet">Create snippet</button></nav>
+    <nav><button type="button" id="add">Add file</button><button type="submit" id="create-snippet">Create snippet</button><button type="button" id="cancel-edit" hidden>Cancel editing</button></nav>
   </form>
   <section>
     <h2>Snippets</h2>
+    <form id="snippet-search">
+      <label>Search snippets<input name="q" size="1" type="search" maxlength="120" placeholder="Title or owner"></label>
+    </form>
     <label id="bookmark-filter" hidden><span><input id="bookmarked-only" type="checkbox"> Bookmarks only</span></label>
     <ul id="snippets"></ul>
   </section>

@@ -18,10 +18,12 @@
         "type": "object",
         "properties": {
           "username": {
-            "type": "string"
+            "type": "string",
+            "description": "The local Drift username."
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "description": "The account password."
           }
         },
         "required": [
@@ -30,7 +32,14 @@
         ]
       },
       "outputSchema": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "The signed-in Drift username."
+          }
+        },
+        "required": ["username"]
       }
     },
     {
@@ -40,10 +49,12 @@
         "type": "object",
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "A short title for the snippet."
           },
           "visibility": {
             "type": "string",
+            "description": "Choose public, private or password-protected access.",
             "enum": [
               "private",
               "public",
@@ -62,7 +73,8 @@
                   "type": "string"
                 },
                 "content": {
-                  "type": "string"
+                "type": "string",
+                "description": "Text contents of the file."
                 }
               },
               "required": [
@@ -79,7 +91,14 @@
         ]
       },
       "outputSchema": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "The in-app share link."
+          }
+        },
+        "required": ["link"]
       }
     },
     {
@@ -89,10 +108,12 @@
         "type": "object",
         "properties": {
           "link": {
-            "type": "string"
+            "type": "string",
+            "description": "A Drift share link such as #snippet/<id>."
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "description": "The share password when the snippet is password-protected."
           }
         },
         "required": [
@@ -100,7 +121,12 @@
         ]
       },
       "outputSchema": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "title": {"type": "string"},
+          "files": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["title", "files"]
       }
     }
   ],

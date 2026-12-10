@@ -4,14 +4,24 @@ const $ = id => document.getElementById(id);
 const auth = $("auth"), editor = $("editor"), detail = $("detail");
 let token = localStorage.getItem("drift-token") || "";
 let routeVersion = 0;
+let editingId = null;
+let keepingPassword = false;
+let searchTimer;
 
-async function api(path, body) {
-  const response = await fetch("/api/" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
-    body: JSON.stringify(body)
-  });
-  const result = await response.json();
+async function api(path, body, options = {}) {
+  let response;
+  try {
+    response = await fetch("/api/" + path, {
+      method: options.method ?? (body === undefined ? "GET" : "POST"),
+      headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+      body: JSON.stringify(body)
+    });
+  } catch {
+    throw new Error("Drift storage is unavailable. Close and reopen the app, then try again.");
+  }
+  let result;
+  try { result = await response.json(); }
+  catch { throw new Error("Drift returned an unreadable response. Try again."); }
   if (!response.ok) throw Object.assign(new Error(result.error), {status: response.status});
   return result;
 }
@@ -23,8 +33,14 @@ function element(tag, text) {
 }
 
 function run(action) {
-  $("status").textContent = "";
+  setStatus("");
   Promise.resolve().then(action).catch(error => { $("status").textContent = error.message; });
+}
+
+function setStatus(message, kind = "error") {
+  const status = $("status");
+  status.textContent = message;
+  status.dataset.kind = kind;
 }
 
 function addFile() {
@@ -58,7 +74,8 @@ async function route() {
   detail.hidden = !id;
   detail.replaceChildren();
   if (!id) {
-    const posts = await api("posts");
+    const query = $("snippet-search").elements.q.value.trim();
+    const posts = await api("posts?q=" + encodeURIComponent(query));
     if (version !== routeVersion) return;
     const visiblePosts = posts.filter(post => !$("bookmarked-only").checked || post.bookmarked);
     const rows = visiblePosts.map(post => {
@@ -69,7 +86,7 @@ async function route() {
       return row;
     });
     if (!visiblePosts.length) {
-      const empty = element("li", posts.length ? "No snippets match this view." : "No snippets yet.");
+      const empty = element("li", posts.length || query ? "No snippets match this view." : "No snippets yet.");
       empty.id = "empty-state";
       rows.push(empty);
     }
@@ -77,7 +94,7 @@ async function route() {
     return;
   }
   async function open(password) {
-    const post = await api("posts/" + id, {password});
+    const post = await api("posts/" + id, password ? {password} : undefined);
     if (version !== routeVersion) return;
     const link = document.createElement("input");
     link.readOnly = true;
@@ -91,7 +108,7 @@ async function route() {
       bookmark.onclick = () => run(async () => {
         bookmark.disabled = true;
         try {
-          const result = await api("posts/" + id, {
+          const result = await api("posts/" + id + "/bookmark", {
             password, bookmarked: bookmark.getAttribute("aria-pressed") !== "true"
           });
           bookmark.setAttribute("aria-pressed", String(result.bookmarked));
@@ -104,6 +121,60 @@ async function route() {
       detail.append(bookmark);
     }
     for (const file of post.files) detail.append(element("h3", file.name), element("pre", file.content));
+    if (post.editable) {
+      const controls = element("nav", "");
+      controls.id = "detail-actions";
+      const edit = element("button", "Edit snippet");
+      edit.onclick = () => {
+        editingId = id;
+        keepingPassword = post.visibility === "password";
+        editor.elements.title.value = post.title;
+        editor.elements.visibility.value = post.visibility;
+        editor.elements.password.value = "";
+        editor.elements.visibility.onchange();
+        $("files").replaceChildren();
+        for (const file of post.files) {
+          addFile();
+          const box = $("files").lastElementChild;
+          box.querySelector("input").value = file.name;
+          box.querySelector("textarea").value = file.content;
+        }
+        $("editor-title").textContent = "Edit snippet";
+        $("create-snippet").textContent = "Save changes";
+        $("cancel-edit").hidden = false;
+        location.hash = "";
+      };
+      const copy = element("button", "Duplicate as private");
+      copy.onclick = () => run(async () => {
+        copy.disabled = true;
+        try {
+          const result = await api("posts/" + id + "/copy", {});
+          location.hash = shareHash(result.id);
+        } finally { copy.disabled = false; }
+      });
+      const remove = element("button", "Delete snippet");
+      remove.onclick = () => {
+        const confirm = element("button", "Permanently delete snippet");
+        const cancel = element("button", "Cancel deletion");
+        controls.replaceChildren(element("p", "Delete this snippet and its files?"), cancel, confirm);
+        cancel.onclick = () => controls.replaceChildren(edit, copy, remove);
+        confirm.onclick = () => run(async () => {
+          confirm.disabled = true;
+          try {
+            await api("posts/" + id, undefined, {method: "DELETE"});
+            if (editingId === id) resetEditor();
+            if (version === routeVersion) {
+              location.hash = "";
+              await refresh();
+              setStatus("Snippet deleted.", "success");
+            }
+          } finally { confirm.disabled = false; }
+        });
+        cancel.focus();
+      };
+      controls.append(edit, copy, remove);
+      detail.append(controls);
+    }
   }
   const password = unlockedShare?.id === id ? unlockedShare.password : "";
   unlockedShare = undefined;
@@ -147,10 +218,7 @@ $("logout").onclick = () => run(async () => {
   token = "";
   localStorage.removeItem("drift-token");
   $("bookmarked-only").checked = false;
-  editor.reset();
-  $("files").replaceChildren();
-  addFile();
-  editor.elements.visibility.onchange();
+  resetEditor();
   await refresh();
 });
 $("open").onsubmit = event => {
@@ -166,8 +234,21 @@ $("open").onsubmit = event => {
 editor.elements.visibility.onchange = () => {
   const protectedShare = editor.elements.visibility.value === "password";
   $("share-password").hidden = !protectedShare;
-  editor.elements.password.required = protectedShare;
+  editor.elements.password.required = protectedShare && !keepingPassword;
+  editor.elements.password.placeholder = keepingPassword ? "Leave blank to keep current password" : "";
 };
+function resetEditor() {
+  editingId = null;
+  keepingPassword = false;
+  editor.reset();
+  $("files").replaceChildren();
+  addFile();
+  editor.elements.visibility.onchange();
+  $("editor-title").textContent = "New snippet";
+  $("create-snippet").textContent = "Create snippet";
+  $("cancel-edit").hidden = true;
+}
+$("cancel-edit").onclick = resetEditor;
 $("add").onclick = () => { if ($("files").children.length < 20) addFile(); };
 editor.onsubmit = event => {
   event.preventDefault();
@@ -181,17 +262,25 @@ editor.onsubmit = event => {
         name: box.querySelector("input").value,
         content: box.querySelector("textarea").value
       }));
-      const {id} = await api("posts", fields);
-      editor.reset();
-      editor.elements.visibility.onchange();
-      $("files").replaceChildren();
-      addFile();
+      const {id} = editingId
+        ? await api("posts/" + editingId, fields, {method: "PUT"})
+        : await api("posts", fields);
+      resetEditor();
       location.hash = shareHash(id);
     } finally { submit.disabled = false; }
   });
 };
 window.addEventListener("hashchange", () => run(route));
 $("bookmarked-only").onchange = () => run(route);
+$("snippet-search").onsubmit = event => {
+  event.preventDefault();
+  clearTimeout(searchTimer);
+  run(route);
+};
+$("snippet-search").oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { if (!$("home").hidden) run(route); }, 180);
+};
 
 function handleAction(name, handler) {
   actions.handle(name, async args => {
