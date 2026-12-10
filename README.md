@@ -16,3 +16,12 @@ With acdev 1.2.3 and Bun, run `bun install --frozen-lockfile`, `acdev check --pl
 4. Paste each link into **Share link** and select **Open link**. Close and reopen Drift, then check that the snippets and account are still available. Repeat with a second account and distinct snippets.
 
 AI tools used: OpenAI Codex for implementation, documentation and verification.
+
+## 新功能
+
+- **Snippet bookmarks.** Sign in, open a snippet, and toggle **Bookmark snippet**. Return to the Drift home view and check **Bookmarks only**. The saved snippet remains listed after restarting Drift. Toggle the bookmark off and verify it disappears from the filtered list. Bookmarks belong to the signed-in account. Password-protected links still require the share password.
+
+## 总管
+
+- **UI operation.** The account and share forms have native controls with visible labels. File editors are numbered and grouped. The share password prompt, validation errors, and bookmark toggle expose their state through text or accessibility attributes. Use the acceptance steps above to exercise the UI.
+- **Direct calls.** `sign_in` signs in to an existing account, `create_snippet` creates a multi-file snippet at the requested visibility and returns a link, and `open_snippet` opens the link and returns the title and filenames. Register an account in the app, then call those three actions in order with acdev or the Dopame OS agent.

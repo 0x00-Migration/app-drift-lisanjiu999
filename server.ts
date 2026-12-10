@@ -7,6 +7,7 @@ db.exec(`
   PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, hash TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS bookmarks (name TEXT NOT NULL, post TEXT NOT NULL, PRIMARY KEY (name, post));
   CREATE TABLE IF NOT EXISTS posts (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
     visibility TEXT NOT NULL, hash TEXT, files TEXT NOT NULL
@@ -25,7 +26,9 @@ export default {
     const owner = session?.name;
     if (request.method === "GET" && path === "/api/me") return json({name: owner ?? null});
     if (request.method === "GET" && path === "/api/posts") {
-      return json(db.query("SELECT id, title, visibility, owner FROM posts WHERE visibility = 'public' OR owner = ? ORDER BY rowid DESC").all(owner ?? ""));
+      return json(db.query(`SELECT id, title, visibility, owner,
+        EXISTS (SELECT 1 FROM bookmarks WHERE name = ? AND post = posts.id) AS bookmarked
+        FROM posts WHERE visibility = 'public' OR owner = ? OR bookmarked ORDER BY posts.rowid DESC`).all(owner ?? "", owner ?? ""));
     }
     if (request.method !== "POST") return error("Not found", 404);
     if (path === "/api/logout") {
@@ -78,8 +81,14 @@ export default {
           (typeof body.password !== "string" || body.password.length > 128 || !await Bun.password.verify(body.password, post.hash))) {
         return error("Share password required or incorrect.", 403);
       }
+      if (typeof body.bookmarked === "boolean") {
+        if (!owner) return error("Sign in first.", 401);
+        if (body.bookmarked) db.run("INSERT OR IGNORE INTO bookmarks VALUES (?, ?)", [owner, post.id]);
+        else db.run("DELETE FROM bookmarks WHERE name = ? AND post = ?", [owner, post.id]);
+      }
       const {id, title, visibility, files} = post;
-      return json({id, title, visibility, files: JSON.parse(files)});
+      const bookmarked = Boolean(owner && db.query("SELECT 1 FROM bookmarks WHERE name = ? AND post = ?").get(owner, id));
+      return json({id, title, visibility, bookmarked, files: JSON.parse(files)});
     }
     return error("Not found", 404);
   }

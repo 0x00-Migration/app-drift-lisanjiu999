@@ -1,3 +1,5 @@
+import { actions } from "acde:actions";
+
 const $ = id => document.getElementById(id);
 const auth = $("auth"), editor = $("editor"), detail = $("detail");
 let token = localStorage.getItem("drift-token") || "";
@@ -27,15 +29,27 @@ function run(action) {
 
 function addFile() {
   const box = element("fieldset", "");
-  box.innerHTML = '<label>Filename<input name="filename" required maxlength="180"></label><label>Contents<textarea rows="4" maxlength="200000"></textarea></label>';
+  box.innerHTML = '<legend>File</legend><label>Filename<input name="filename" required maxlength="180"></label><label>Contents<textarea rows="4" maxlength="200000"></textarea></label>';
   const remove = element("button", "Remove file");
   remove.type = "button";
-  remove.onclick = () => { if ($("files").children.length > 1) box.remove(); };
+  remove.onclick = () => { if ($("files").children.length > 1) { box.remove(); labelFiles(); } };
   box.append(remove);
   $("files").append(box);
+  labelFiles();
+}
+
+function labelFiles() {
+  Array.from($("files").children).forEach((box, index, files) => {
+    box.querySelector("legend").textContent = "File " + (index + 1);
+    const remove = box.querySelector("button");
+    remove.setAttribute("aria-label", "Remove file " + (index + 1));
+    remove.disabled = files.length === 1;
+  });
 }
 
 const shareHash = id => "#snippet/" + id;
+const shareId = link => /(?:^|#)(?:snippet\/)?([a-f0-9-]{36})$/i.exec(String(link).trim())?.[1].toLowerCase();
+let unlockedShare;
 
 async function route() {
   const version = ++routeVersion;
@@ -46,7 +60,7 @@ async function route() {
   if (!id) {
     const posts = await api("posts");
     if (version !== routeVersion) return;
-    $("snippets").replaceChildren(...posts.map(post => {
+    $("snippets").replaceChildren(...posts.filter(post => !$("bookmarked-only").checked || post.bookmarked).map(post => {
       const row = element("li", "");
       const link = element("a", post.title);
       link.href = shareHash(post.id);
@@ -64,9 +78,22 @@ async function route() {
     link.setAttribute("aria-label", "Snippet share link");
     link.onclick = () => link.select();
     detail.replaceChildren(element("h2", post.title), link);
+    if (token) {
+      const bookmark = element("button", "Bookmark snippet");
+      bookmark.setAttribute("aria-pressed", String(post.bookmarked));
+      bookmark.onclick = () => run(async () => {
+        const result = await api("posts/" + id, {
+          password, bookmarked: bookmark.getAttribute("aria-pressed") !== "true"
+        });
+        bookmark.setAttribute("aria-pressed", String(result.bookmarked));
+      });
+      detail.append(bookmark);
+    }
     for (const file of post.files) detail.append(element("h3", file.name), element("pre", file.content));
   }
-  try { await open(""); } catch (error) {
+  const password = unlockedShare?.id === id ? unlockedShare.password : "";
+  unlockedShare = undefined;
+  try { await open(password); } catch (error) {
     if (version !== routeVersion) return;
     if (error.status !== 403) throw error;
     const form = element("form", "");
@@ -85,23 +112,27 @@ async function refresh() {
   auth.hidden = Boolean(name);
   $("logout").hidden = !name;
   editor.hidden = !name;
+  $("bookmark-filter").hidden = !name;
   await route();
 }
 
 auth.onsubmit = event => {
   event.preventDefault();
-  run(async () => {
-    const result = await api(event.submitter.value, Object.fromEntries(new FormData(auth)));
-    token = result.token;
-    localStorage.setItem("drift-token", token);
-    auth.reset();
-    await refresh();
-  });
+  run(() => signIn(event.submitter.value, Object.fromEntries(new FormData(auth))));
 };
+async function signIn(method, fields) {
+  const result = await api(method, fields);
+  token = result.token;
+  localStorage.setItem("drift-token", token);
+  auth.reset();
+  await refresh();
+  return {username: result.name};
+}
 $("logout").onclick = () => run(async () => {
   await api("logout", {});
   token = "";
   localStorage.removeItem("drift-token");
+  $("bookmarked-only").checked = false;
   editor.reset();
   $("files").replaceChildren();
   addFile();
@@ -111,9 +142,9 @@ $("logout").onclick = () => run(async () => {
 $("open").onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    const match = /(?:^|#)(?:snippet\/)?([a-f0-9-]{36})$/i.exec(event.target.elements.link.value.trim());
-    if (!match) throw new Error("Enter a Drift share link.");
-    const hash = shareHash(match[1].toLowerCase());
+    const id = shareId(event.target.elements.link.value);
+    if (!id) throw new Error("Enter a Drift share link.");
+    const hash = shareHash(id);
     if (hash === location.hash) await route();
     else location.hash = hash;
   });
@@ -146,5 +177,31 @@ editor.onsubmit = event => {
   });
 };
 window.addEventListener("hashchange", () => run(route));
+$("bookmarked-only").onchange = () => run(route);
+
+function handleAction(name, handler) {
+  actions.handle(name, async args => {
+    try { return {ok: true, output: await handler(args)}; }
+    catch (error) { return {error: {code: "drift_request_failed", message: error.message}}; }
+  });
+}
+
+handleAction("sign_in", ({username, password}) => signIn("login", {name: username, password}));
+handleAction("create_snippet", async fields => {
+  const {id} = await api("posts", fields);
+  const link = shareHash(id);
+  location.hash = link;
+  return {link};
+});
+handleAction("open_snippet", async ({link, password}) => {
+  const id = shareId(link);
+  if (!id) throw new Error("Enter a Drift share link.");
+  const post = await api("posts/" + id, {password});
+  unlockedShare = {id, password};
+  if (location.hash === shareHash(id)) await route();
+  else location.hash = shareHash(id);
+  return {title: post.title, files: post.files.map(file => file.name)};
+});
+
 addFile();
 run(refresh);

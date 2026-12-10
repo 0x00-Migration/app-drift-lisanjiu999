@@ -10,6 +10,100 @@
   // copied into the package at build time.
   "icon": "application-x-executable",
   "entry": "index.html",
+  "actions": [
+    {
+      "name": "sign_in",
+      "description": "Sign in to an existing local Drift account and return the username.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "name": "create_snippet",
+      "description": "Create a multi-file snippet for the signed-in account with private, public or password visibility. Returns its share link.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "public",
+              "password"
+            ]
+          },
+          "password": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "content"
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "visibility",
+          "files"
+        ]
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "name": "open_snippet",
+      "description": "Open a Drift share link in the app and return its title and file names. Supply the share password if required.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "link"
+        ]
+      },
+      "outputSchema": {
+        "type": "object"
+      }
+    }
+  ],
   // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
   // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
   // "fs": { "roots": ["documents"] }
